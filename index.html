@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DEMAND - Configurador SIP Pro</title>
+    <style>
+        :root { --primary: #27ae60; --dark: #121212; --card-bg: #1e1e1e; --text: #f0f0f0; }
+        body { font-family: sans-serif; background: var(--dark); color: var(--text); margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; }
+        .header { text-align: center; margin-bottom: 10px; width: 100%; border-bottom: 2px solid var(--primary); }
+        .dashboard { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; width: 100%; max-width: 600px; margin-bottom: 10px; }
+        .card { background: var(--card-bg); padding: 8px; border-radius: 8px; text-align: center; border: 1px solid #333; }
+        .valor { font-size: 1.1rem; font-weight: bold; color: #2ecc71; display: block; }
+        
+        /* Contenedor del lienzo */
+        #canvas-wrapper { 
+            background: white; 
+            border-radius: 10px; 
+            width: 100%; 
+            max-width: 800px; 
+            touch-action: none; /* BLOQUEA EL SCROLL MIENTRAS DIBUJAS */
+            position: relative;
+            overflow: hidden;
+        }
+        canvas { display: block; width: 100%; height: auto; cursor: crosshair; }
+        
+        .controls { margin-top: 15px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; width: 100%; }
+        button { border: none; padding: 12px; border-radius: 6px; font-weight: bold; cursor: pointer; flex: 1; min-width: 100px; }
+        .btn-ws { background: #25d366; color: white; text-decoration: none; padding: 15px; border-radius: 50px; display: none; font-weight: bold; width: 100%; max-width: 300px; text-align: center; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>DEMAND</h1>
+        <p style="margin:0 0 5px 0; font-size:0.8rem; color:#888;">Paneles SIP | Arrastra para dibujar</p>
+    </div>
+
+    <div class="dashboard">
+        <div class="card"><span style="font-size:0.6rem; color:#888;">MUROS</span><span id="metros" class="valor">0.00 m</span></div>
+        <div class="card"><span style="font-size:0.6rem; color:#888;">PANELES</span><span id="paneles" class="valor">0 un</span></div>
+    </div>
+
+    <div id="canvas-wrapper">
+        <canvas id="lienzo" width="800" height="600"></canvas>
+    </div>
+
+    <div class="controls">
+        <button style="background:#555; color:white;" onclick="deshacer()">↩ Borrar</button>
+        <button style="background:#c0392b; color:white;" onclick="limpiar()">🗑️ Limpiar</button>
+        <button id="reportBtn" style="background:#2980b9; color:white; display:none;" onclick="descargar()">📸 Guardar</button>
+        <a href="#" id="whatsappBtn" class="btn-ws" target="_blank">📲 Enviar a WhatsApp</a>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('lienzo');
+        const ctx = canvas.getContext('2d');
+        const wsBtn = document.getElementById('whatsappBtn');
+        const reportBtn = document.getElementById('reportBtn');
+        
+        const TELEFONO = "56920420945"; // Tu número de Chile configurado
+        const ESCALA = 40; 
+        const ANCHO_PANEL = 1.22;
+        
+        let muros = [];
+        let dibujando = false;
+        let p1 = {x:0, y:0}, p2 = {x:0, y:0};
+
+        function getPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: (clientX - rect.left) * (canvas.width / rect.width),
+                y: (clientY - rect.top) * (canvas.height / rect.height)
+            };
+        }
+
+        function drawGrid() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = "#ddd"; ctx.lineWidth = 0.5;
+            for(let x=0; x<canvas.width; x+=ESCALA) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke(); }
+            for(let y=0; y<canvas.height; y+=ESCALA) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
+        }
+
+        function render() {
+            drawGrid();
+            let total = 0;
+            muros.forEach(m => {
+                drawWall(m.x1, m.y1, m.x2, m.y2, m.len);
+                total += m.len;
+            });
+            if(dibujando) {
+                const len = Math.sqrt(Math.pow(p2.x-p1.x,2)+Math.pow(p2.y-p1.y,2))/ESCALA;
+                drawWall(p1.x, p1.y, p2.x, p2.y, len, true);
+            }
+            updateUI(total);
+        }
+
+        function drawWall(x1, y1, x2, y2, len, temp=false) {
+            ctx.lineWidth = 10; ctx.lineCap = 'round';
+            ctx.strokeStyle = temp ? '#95a5a6' : '#27ae60';
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            ctx.fillStyle = "#000"; ctx.font = "bold 14px Arial";
+            ctx.fillText(len.toFixed(2)+"m", (x1+x2)/2, (y1+y2)/2 - 12);
+        }
+
+        function start(e) { e.preventDefault(); const pos = getPos(e); p1 = p2 = pos; dibujando = true; }
+        function move(e) { if(!dibujando) return; p2 = getPos(e); render(); }
+        function end() { 
+            if(!dibujando) return;
+            const len = Math.sqrt(Math.pow(p2.x-p1.x,2)+Math.pow(p2.y-p1.y,2))/ESCALA;
+            if(len > 0.2) muros.push({x1:p1.x, y1:p1.y, x2:p2.x, y2:p2.y, len:len});
+            dibujando = false; render();
+        }
+
+        canvas.addEventListener('mousedown', start);
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', end);
+        canvas.addEventListener('touchstart', start);
+        window.addEventListener('touchmove', move);
+        window.addEventListener('touchend', end);
+
+        function updateUI(m) {
+            const p = Math.ceil(m/ANCHO_PANEL);
+            document.getElementById('metros').innerText = m.toFixed(2)+" m";
+            document.getElementById('paneles').innerText = p+" un";
+            if(m > 0) {
+                wsBtn.style.display = 'block'; reportBtn.style.display = 'inline-block';
+                const msg = `DEMAND SIP: Proyecto de ${m.toFixed(2)}m lineales (${p} paneles).`;
+                wsBtn.href = `https://wa.me{TELEFONO}?text=${encodeURIComponent(msg)}`;
+            } else { wsBtn.style.display='none'; reportBtn.style.display='none'; }
+        }
+
+        function deshacer() { muros.pop(); render(); }
+        function limpiar() { muros = []; render(); }
+        function descargar() {
+            const a = document.createElement('a'); a.download = 'Plan_DEMAND.png';
+            a.href = canvas.toDataURL(); a.click();
+        }
+
+        render();
+    </script>
+</body>
+</html>
+
